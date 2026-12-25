@@ -274,7 +274,7 @@ internal sealed class MainForm : Form
             await EnsureAdbAsync();
             var result = await RunAdbAsync("devices");
             devices.Items.Clear();
-            foreach (var line in result.Output.Split(new[] { '\\r', '\\n' }, StringSplitOptions.RemoveEmptyEntries).Skip(1))
+            foreach (var line in result.Output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).Skip(1))
             {
                 var parts = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
                 if (parts.Length >= 2 && parts[1] == "device") devices.Items.Add(parts[0]);
