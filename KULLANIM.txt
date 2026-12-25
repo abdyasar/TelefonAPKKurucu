@@ -1,0 +1,15 @@
+TELEFON APK KURUCU
+
+GitHub Actions, Windows x64 üzerinde tek dosyalık ve self-contained EXE üretir.
+Actions sekmesinden "Build Windows EXE" iş akışını çalıştırın.
+Tamamlandığında çalıştırma sayfasındaki Artifacts bölümünden
+"Telefon-APK-Kurucu-Windows-x64" paketini indirin.
+
+EXE, .NET gerektirmeden çalışacak şekilde derlenir. İlk açılışta ADB,
+Google'ın resmî Android Platform Tools sunucusundan indirilir.
+
+Telefonda Geliştirici seçenekleri > USB hata ayıklama açık olmalı ve
+bilgisayara yetki verilmelidir.
+
+Kurulum adb install -r ile yapılır. Mevcut uygulama verileri yalnızca
+APK aynı uygulama kimliği ve uyumlu imzayla gelirse korunur.
