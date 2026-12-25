@@ -14,13 +14,20 @@ internal static class Program
     }
 }
 
+internal sealed class ApkEntry
+{
+    public string Path { get; }
+    public ApkEntry(string path) => Path = System.IO.Path.GetFullPath(path);
+    public override string ToString() => System.IO.Path.GetFileName(Path);
+}
+
 internal sealed class MainForm : Form
 {
     private readonly string root = AppContext.BaseDirectory;
-    private string AdbPath => Path.Combine(root, "platform-tools", "adb.exe");
-    private string? selectedApk;
+    private string AdbPath => System.IO.Path.Combine(root, "platform-tools", "adb.exe");
+    private readonly List<ApkEntry> selectedApks = new();
+    private readonly ListBox apkList = new();
     private readonly ComboBox devices = new();
-    private readonly Label fileName = new();
     private readonly Label status = new();
     private readonly Button scanButton = new();
     private readonly Button installButton = new();
@@ -37,9 +44,9 @@ internal sealed class MainForm : Form
     public MainForm()
     {
         Text = "Telefon APK Kurucu";
-        ClientSize = new Size(720, 550);
-        MinimumSize = new Size(736, 589);
-        MaximumSize = new Size(736, 589);
+        ClientSize = new Size(720, 630);
+        MinimumSize = new Size(736, 669);
+        MaximumSize = new Size(736, 669);
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
@@ -95,30 +102,37 @@ internal sealed class MainForm : Form
         header.Controls.Add(MakeLabel("USB üzerinden Android uygulamalarını yükleyin veya güncelleyin.", 100, 64, 590, 25, 9.5f, muted));
         header.Controls.Add(MakeLabel("WINDOWS", 615, 28, 80, 20, 8, muted, true));
 
-        var apk = Card(24, 136, 672, 142);
-        apk.Controls.Add(MakeLabel("01  APK DOSYASI", 18, 13, 250, 22, 9, blue, true));
-        apk.Controls.Add(MakeLabel("Kurmak istediğiniz APK dosyasını seçin", 18, 38, 500, 24, 12, white, true));
+        var apk = Card(24, 136, 672, 224);
+        apk.Controls.Add(MakeLabel("01  APK DOSYALARI", 18, 13, 250, 22, 9, blue, true));
+        apk.Controls.Add(MakeLabel("Birden fazla APK seçin; kurulum sırayla yapılır.", 18, 38, 500, 24, 12, white, true));
 
         dropPanel.Location = new Point(18, 72);
-        dropPanel.Size = new Size(455, 54);
+        dropPanel.Size = new Size(455, 136);
         dropPanel.BackColor = panel2;
         dropPanel.BorderStyle = BorderStyle.FixedSingle;
         dropPanel.AllowDrop = true;
-        dropPanel.Controls.Add(MakeLabel("APK dosyasını buraya sürükleyip bırakın", 10, 5, 430, 20, 9.5f, muted));
-        fileName.Location = new Point(10, 27);
-        fileName.Size = new Size(430, 19);
-        fileName.ForeColor = green;
-        fileName.Font = new Font("Segoe UI", 8.5f);
-        dropPanel.Controls.Add(fileName);
+        dropPanel.Controls.Add(MakeLabel("APK dosyalarını buraya sürükleyip bırakın", 10, 5, 430, 20, 9.5f, muted));
+        apkList.Location = new Point(8, 29);
+        apkList.Size = new Size(437, 98);
+        apkList.BackColor = panel2;
+        apkList.ForeColor = white;
+        apkList.BorderStyle = BorderStyle.None;
+        apkList.Font = new Font("Segoe UI", 9);
+        apkList.HorizontalScrollbar = true;
+        dropPanel.Controls.Add(apkList);
         dropPanel.DragEnter += OnDragEnter;
         dropPanel.DragDrop += OnDragDrop;
         apk.Controls.Add(dropPanel);
 
-        var choose = MakeButton("Dosya Seç", new Point(490, 80), new Size(160, 38), blue);
-        choose.Click += (_, _) => ChooseApk();
+        var choose = MakeButton("APK'leri Seç", new Point(490, 82), new Size(160, 38), blue);
+        choose.Click += (_, _) => ChooseApks();
         apk.Controls.Add(choose);
+        var clear = MakeButton("Listeyi Temizle", new Point(490, 128), new Size(160, 36), panel2);
+        clear.Click += (_, _) => ClearApks();
+        apk.Controls.Add(clear);
+        apk.Controls.Add(MakeLabel("Çoklu seçim: Ctrl / Shift", 490, 174, 165, 24, 8.5f, muted));
 
-        var device = Card(24, 294, 672, 126);
+        var device = Card(24, 376, 672, 126);
         device.Controls.Add(MakeLabel("02  HEDEF CİHAZ", 18, 13, 250, 22, 9, blue, true));
         device.Controls.Add(MakeLabel("Bağlı telefonlardan birini seçin", 18, 38, 400, 24, 12, white, true));
 
@@ -141,8 +155,8 @@ internal sealed class MainForm : Form
         scanButton.Click += async (_, _) => await RefreshDevicesAsync();
         device.Controls.Add(scanButton);
 
-        installButton.Text = "TELEFONA APK YÜKLE";
-        installButton.Location = new Point(24, 436);
+        installButton.Text = "APK'LERİ SIRAYLA KUR";
+        installButton.Location = new Point(24, 518);
         installButton.Size = new Size(672, 54);
         installButton.BackColor = blue;
         installButton.ForeColor = white;
@@ -152,7 +166,7 @@ internal sealed class MainForm : Form
         installButton.Click += async (_, _) => await InstallAsync();
         Controls.Add(installButton);
 
-        var statusPanel = new Panel { Location = new Point(24, 502), Size = new Size(672, 34), BackColor = panel };
+        var statusPanel = new Panel { Location = new Point(24, 584), Size = new Size(672, 34), BackColor = panel };
         statusPanel.Controls.Add(MakeLabel("●", 12, 7, 18, 20, 10, muted, true));
         status.Location = new Point(34, 6);
         status.Size = new Size(625, 22);
@@ -169,27 +183,43 @@ internal sealed class MainForm : Form
         status.ForeColor = color ?? muted;
     }
 
-    private void ChooseApk()
+    private void ChooseApks()
     {
         using var dialog = new OpenFileDialog
         {
             Filter = "Android uygulama paketi (*.apk)|*.apk",
-            Title = "Kurulacak APK dosyasını seçin"
+            Title = "Kurulacak APK dosyalarını seçin",
+            Multiselect = true
         };
-        if (dialog.ShowDialog(this) == DialogResult.OK) SetApk(dialog.FileName);
+        if (dialog.ShowDialog(this) == DialogResult.OK) AddApks(dialog.FileNames);
     }
 
-    private void SetApk(string path)
+    private void AddApks(IEnumerable<string> paths)
     {
-        if (!File.Exists(path) || !string.Equals(Path.GetExtension(path), ".apk", StringComparison.OrdinalIgnoreCase))
+        int added = 0;
+        foreach (var path in paths)
         {
-            MessageBox.Show(this, "Lütfen geçerli bir .apk dosyası seçin.", "APK dosyası gerekli",
-                MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
+            if (!File.Exists(path) || !string.Equals(System.IO.Path.GetExtension(path), ".apk", StringComparison.OrdinalIgnoreCase))
+                continue;
+            var fullPath = System.IO.Path.GetFullPath(path);
+            if (selectedApks.Any(x => string.Equals(x.Path, fullPath, StringComparison.OrdinalIgnoreCase)))
+                continue;
+            var entry = new ApkEntry(fullPath);
+            selectedApks.Add(entry);
+            apkList.Items.Add(entry);
+            added++;
         }
-        selectedApk = Path.GetFullPath(path);
-        fileName.Text = Path.GetFileName(selectedApk);
-        SetStatus("APK hazır. Hedef telefonu seçerek kurulumu başlatabilirsiniz.", green);
+        if (added > 0)
+            SetStatus($"{added} APK listeye eklendi. Toplam: {selectedApks.Count}. Kurulum listedeki sırayla yapılacak.", green);
+        else if (selectedApks.Count == 0)
+            SetStatus("Henüz APK seçilmedi.", muted);
+    }
+
+    private void ClearApks()
+    {
+        selectedApks.Clear();
+        apkList.Items.Clear();
+        SetStatus("APK listesi temizlendi.");
     }
 
     private void OnDragEnter(object? sender, DragEventArgs e)
@@ -197,17 +227,17 @@ internal sealed class MainForm : Form
 
     private void OnDragDrop(object? sender, DragEventArgs e)
     {
-        if (e.Data?.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0)
-            SetApk(files[0]);
+        if (e.Data?.GetData(DataFormats.FileDrop) is string[] files)
+            AddApks(files);
     }
 
     private async Task EnsureAdbAsync()
     {
         if (File.Exists(AdbPath)) return;
         SetStatus("Google Android Platform Tools indiriliyor...", blue);
-        string zipPath = Path.Combine(root, "platform-tools.zip");
+        string zipPath = System.IO.Path.Combine(root, "platform-tools.zip");
         using var http = new HttpClient();
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("TelefonAPKKurucu/2.1");
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("TelefonAPKKurucu/2.2");
         var bytes = await http.GetByteArrayAsync("https://dl.google.com/android/repository/platform-tools-latest-windows.zip");
         await File.WriteAllBytesAsync(zipPath, bytes);
         ZipFile.ExtractToDirectory(zipPath, root, true);
@@ -220,7 +250,7 @@ internal sealed class MainForm : Form
         var psi = new ProcessStartInfo
         {
             FileName = AdbPath,
-            WorkingDirectory = Path.GetDirectoryName(AdbPath)!,
+            WorkingDirectory = System.IO.Path.GetDirectoryName(AdbPath)!,
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardOutput = true,
@@ -244,7 +274,7 @@ internal sealed class MainForm : Form
             await EnsureAdbAsync();
             var result = await RunAdbAsync("devices");
             devices.Items.Clear();
-            foreach (var line in result.Output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).Skip(1))
+            foreach (var line in result.Output.Split(new[] { '\\r', '\\n' }, StringSplitOptions.RemoveEmptyEntries).Skip(1))
             {
                 var parts = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
                 if (parts.Length >= 2 && parts[1] == "device") devices.Items.Add(parts[0]);
@@ -265,9 +295,9 @@ internal sealed class MainForm : Form
 
     private async Task InstallAsync()
     {
-        if (string.IsNullOrWhiteSpace(selectedApk))
+        if (selectedApks.Count == 0)
         {
-            MessageBox.Show(this, "Önce bir APK dosyası seçin.", "APK seçilmedi",
+            MessageBox.Show(this, "Önce bir veya daha fazla APK dosyası seçin.", "APK seçilmedi",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
@@ -283,19 +313,34 @@ internal sealed class MainForm : Form
         try
         {
             await EnsureAdbAsync();
-            SetStatus("Kurulum yapılıyor. Telefonun bağlantısını kesmeyin...", blue);
-            var result = await RunAdbAsync("-s", devices.SelectedItem.ToString()!, "install", "-r", selectedApk);
-            if (result.ExitCode == 0 && result.Output.Contains("Success", StringComparison.OrdinalIgnoreCase))
+            string serial = devices.SelectedItem.ToString()!;
+            int succeeded = 0;
+            var failures = new List<string>();
+            for (int i = 0; i < selectedApks.Count; i++)
             {
-                SetStatus("Kurulum başarılı: " + Path.GetFileName(selectedApk), green);
-                MessageBox.Show(this, "APK telefona başarıyla yüklendi.", "Kurulum tamamlandı",
-                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                var apk = selectedApks[i];
+                SetStatus($"Kuruluyor ({i + 1}/{selectedApks.Count}): {apk}", blue);
+                installButton.Text = $"KURULUYOR {i + 1}/{selectedApks.Count}";
+                var result = await RunAdbAsync("-s", serial, "install", "-r", apk.Path);
+                if (result.ExitCode == 0 && result.Output.Contains("Success", StringComparison.OrdinalIgnoreCase))
+                    succeeded++;
+                else
+                    failures.Add($"{apk}: {result.Output.Trim()}");
+            }
+
+            if (failures.Count == 0)
+            {
+                SetStatus($"Tamamlandı: {succeeded} APK başarıyla yüklendi.", green);
+                MessageBox.Show(this, $"{succeeded} APK sırayla telefona başarıyla yüklendi.",
+                    "Kurulum tamamlandı", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             else
             {
-                SetStatus("Kurulum başarısız. Hata ayrıntılarını kontrol edin.", Color.Tomato);
-                MessageBox.Show(this, result.Output.Trim(), "Kurulum hatası",
-                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+                SetStatus($"Kurulum tamamlandı: {succeeded} başarılı, {failures.Count} başarısız.", Color.FromArgb(240, 170, 90));
+                string details = string.Join(Environment.NewLine + Environment.NewLine, failures);
+                MessageBox.Show(this,
+                    $"İşlem tamamlandı. Başarılı: {succeeded} / Başarısız: {failures.Count}\n\nHatalar:\n{details}",
+                    "Kurulum sonuçları", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
         catch (Exception ex)
@@ -305,6 +350,7 @@ internal sealed class MainForm : Form
         }
         finally
         {
+            installButton.Text = "APK'LERİ SIRAYLA KUR";
             installButton.Enabled = true;
             scanButton.Enabled = true;
         }
